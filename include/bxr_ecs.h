@@ -3,8 +3,11 @@
  *
  * Copyright (c) 2025 - 2026 nsix. All rights reserved.
  *
- * This is an altered version of pico_ecs by James McLean
- * (https://github.com/empyreanx/pico_headers).
+ * This is an altered version of pico_ecs by James McLean (Thanks for the
+ * inspiration).
+ *
+ * https://github.com/empyreanx/pico_headers
+ *
  * Copyright (c) 2025 James McLean.
  *
  * # Entity Component System (ECS)
@@ -48,10 +51,9 @@
  * int move_cb(bxr_ecs_t *ecs, const bxr_ecs_entity_t *entities,
  *             size_t entity_count, void *udata) {
  *   for (size_t i = 0; i < entity_count; ++i) {
- *     bxr_vec2_t *pos = bxr_ecs_entity_get_component(ecs, entities[i], _position);
- *     bxr_vec2_t *vel = bxr_ecs_entity_get_component(ecs, entities[i], _velocity);
- *     pos->x += vel->x;
- *     pos->y += vel->y;
+ *     bxr_vec2_t *pos = bxr_ecs_entity_get_component(ecs, entities[i],
+ * _position); bxr_vec2_t *vel = bxr_ecs_entity_get_component(ecs, entities[i],
+ * _velocity); pos->x += vel->x; pos->y += vel->y;
  *   }
  *   return 0;
  * }
