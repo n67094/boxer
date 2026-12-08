@@ -158,8 +158,19 @@
 #define BXR_UI_MAX_ID 256
 
 /**
- * Max Style Modified  (per frame)
+ * Max style modified  (per frame)
  */
-#define BXR_UI_STYLE_MOD_MAX 256
+#define BXR_UI_MAX_STYLE_MOD 256
+
+/**
+ * Max containers/windows storage (persist between frames).
+ */
+#define BXR_UI_MAX_CONTAINER 64
+
+/**
+ * Max root containers/top-level windows used to draw in the right order (per
+ * frame)
+ */
+#define BXR_UI_MAX_ROOT_CONTAINER 64
 
 #endif // BXR_CONFIG_H_

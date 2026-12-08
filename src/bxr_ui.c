@@ -6,6 +6,8 @@
 #include "bxr_mem.h"
 #include "bxr_painter.h"
 
+#define BXR_UI_INVALID_ID 0xFFFFFFFF
+
 typedef enum
 {
   BXR_UI_COMMAND_JUMP = 1,
@@ -15,11 +17,11 @@ typedef enum
   BXR_UI_COMMAND_TEXT,
   BXR_UI_COMMAND_CONTROL,
   BXR_UI_COMMAND_SIZE
-} bxr_ui_commande_e_;
+} bxr_ui_command_e_;
 
 typedef struct bxr_ui_command_base_s_
 {
-  bxr_ui_commande_e_ type;
+  bxr_ui_command_e_ type;
 } bxr_ui_command_base_t_;
 
 typedef struct bxr_ui_jump_command_s_
@@ -45,8 +47,8 @@ typedef struct bxr_ui_box_command_s_
 {
   bxr_ui_command_base_t_ base;
   bxr_rect_t rect;
-  bxr_color_t bg_color;
-  bxr_color_t fg_color;
+  bxr_color_t color;
+  float thickness;
 } bxr_ui_box_command_t_;
 
 typedef struct bxr_ui_text_command_s_
@@ -92,25 +94,59 @@ typedef struct bxr_ui_style_mod_s_
   bxr_ui_style_e style;
 } bxr_ui_style_mod_t_;
 
+typedef struct bxr_ui_lru_s_
+{
+  bxr_ui_id_t id;
+  int last_update; // Frame number when this ID was last used
+} bxr_ui_lru_t_;
+
+typedef struct bxr_ui_container_s_
+{
+  bxr_ui_id_t id;
+  bxr_ui_command_t_ *head; // Pointer to the first command of the container.
+  bxr_ui_command_t_ *tail; // Pointer to the last command of the container.
+  bxr_rect_t rect;
+  bxr_rect_t body;
+  int focused_index; // Widget (rect) focused index.
+} bxr_ui_container_t_;
+
 struct bxr_ui_s
 {
   bxr_ui_style_t_ _style; // Default style (copied to `style` on init).
   bxr_ui_style_t_ *style; // Current style (can be modified by user).
 
-  // Stack of commands
+  // Per-frame stack of commands
   bxr_ui_command_t_ command_stack[BXR_UI_MAX_COMMAND];
   size_t command_stack_top;
 
-  // Stack of IDs chain
+  // Per-frame stack of chained IDs
   size_t id_stack_top;
   bxr_ui_id_t id_stack[BXR_UI_MAX_ID];
 
-  // Stack style modifier
-  bxr_ui_style_mod_t_ style_mod_stack[BXR_UI_STYLE_MOD_MAX];
+  // Per-frame stack of style modifiers
+  bxr_ui_style_mod_t_ style_mod_stack[BXR_UI_MAX_STYLE_MOD];
   size_t style_mod_stack_top;
+
+  // Per-frame pointer to containers that have no parent (top-level)
+  bxr_ui_container_t_ *container_root_stack[BXR_UI_MAX_ROOT_CONTAINER];
+  size_t container_root_stack_top;
+
+  // Per-frame pointer to containers that are open
+  bxr_ui_container_t_ *container_stack[BXR_UI_MAX_CONTAINER];
+  size_t container_stack_top;
+
+  // Retained LRU cache (useful to reuse older containers when many windows are
+  // open)
+  bxr_ui_lru_t_ container_lru[BXR_UI_MAX_CONTAINER];
+
+  // Retained container state (the real data)
+  bxr_ui_container_t_ containers[BXR_UI_MAX_CONTAINER];
 
   // Aging counter
   size_t frame;
+
+  // Track if the user called bxr_ui_begin()
+  bool begin;
 };
 
 bxr_ui_t *
@@ -144,24 +180,91 @@ bxr_ui_begin(bxr_ui_t *ui)
   ui->command_stack_top = 0;
 
   ui->frame++;
+
+  ui->begin = true;
+}
+
+static void
+bxr_ui_draw_clip_(bxr_ui_t *ui, bxr_rect_t rect)
+{
+  if (rect.w <= 0 || rect.h <= 0) {
+    bxr_painter_reset_scissor();
+    return;
+  }
+
+  bxr_painter_scissor((int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
+}
+
+static void
+bxr_ui_draw_rect_(bxr_ui_t *ui, bxr_rect_t rect, bxr_color_t color)
+{
+  bxr_painter_set_color(color);
+  bxr_painter_draw_filled_rect(rect);
+  bxr_painter_reset_color();
+}
+
+static void
+bxr_ui_draw_box_(bxr_ui_t *ui,
+                 bxr_rect_t rect,
+                 bxr_color_t color,
+                 float thickness)
+{
+  bxr_painter_set_color(color);
+
+  // Top line
+  bxr_painter_draw_filled_rect((bxr_rect_t){
+      .x = rect.x + thickness,
+      .y = rect.y,
+      .w = rect.w - (2 * thickness),
+      .h = thickness,
+  });
+
+  // Bottom line
+  bxr_painter_draw_filled_rect((bxr_rect_t){
+      .x = rect.x + thickness,
+      .y = rect.y + rect.h - thickness,
+      .w = rect.w - (2 * thickness),
+      .h = thickness,
+  });
+
+  // Left line
+  bxr_painter_draw_filled_rect((bxr_rect_t){
+      .x = rect.x,
+      .y = rect.y,
+      .w = thickness,
+      .h = rect.h,
+  });
+
+  // Right line
+  bxr_painter_draw_filled_rect((bxr_rect_t){
+      .x = rect.x + rect.h - thickness,
+      .y = rect.y,
+      .w = thickness,
+      .h = rect.h,
+  });
+
+  bxr_painter_reset_color();
 }
 
 void
 bxr_ui_end(bxr_ui_t *ui)
 {
   BXR_ASSERT(ui);
+  BXR_ASSERT(ui->id_stack_top == 0 && "ui_push_id()/ui_pop_id() missing pair");
+  BXR_ASSERT(ui->style_mod_stack_top == 0
+             && "ui_style_push()/ui_style_pop() missing pair");
 
   for (int i = 0; i < ui->command_stack_top; i++) {
     bxr_ui_command_t_ *cmd = &ui->command_stack[i];
     switch (cmd->type) {
     case BXR_UI_COMMAND_CLIP:
-      // TODO
+      bxr_ui_draw_clip_(ui, cmd->clip.rect);
       break;
     case BXR_UI_COMMAND_RECT:
-      // TODO
+      bxr_ui_draw_rect_(ui, cmd->rect.rect, cmd->rect.color);
       break;
     case BXR_UI_COMMAND_BOX:
-      // TODO
+      bxr_ui_draw_box_(ui, cmd->box.rect, cmd->box.color, cmd->box.thickness);
       break;
     case BXR_UI_COMMAND_TEXT:
       // TODO
@@ -175,14 +278,19 @@ bxr_ui_end(bxr_ui_t *ui)
   }
 
   ui->command_stack_top = 0;
+
+  ui->begin = false;
+
+  bxr_painter_reset_state();
 }
 
 void
 bxr_ui_style_push(bxr_ui_t *bxr_ui, bxr_ui_style_e style, bxr_color_t color)
 {
   BXR_ASSERT(bxr_ui);
+  BXR_ASSERT(bxr_ui->begin);
   BXR_ASSERT(style >= 0 && style < BXR_UI_STYLE_MAX);
-  BXR_ASSERT(bxr_ui->style_mod_stack_top < BXR_UI_STYLE_MOD_MAX);
+  BXR_ASSERT(bxr_ui->style_mod_stack_top < BXR_UI_MAX_STYLE_MOD);
 
   bxr_ui_style_mod_t_ *mod
       = &bxr_ui->style_mod_stack[bxr_ui->style_mod_stack_top++];
@@ -199,6 +307,7 @@ void
 bxr_ui_style_pop(bxr_ui_t *bxr_ui, int count)
 {
   BXR_ASSERT(bxr_ui);
+  BXR_ASSERT(bxr_ui->begin);
   BXR_ASSERT(count <= bxr_ui->style_mod_stack_top);
 
   int new_top = bxr_ui->style_mod_stack_top - count;
@@ -214,8 +323,8 @@ bxr_ui_style_pop(bxr_ui_t *bxr_ui, int count)
   bxr_ui->style_mod_stack_top = new_top;
 }
 
-/* 32bit fnv-1a hash */
-#define HASH_INITIAL 2166136261
+/* 32-bit FNV-1a hash */
+#define BXR_HASH_INITIAL 2166136261
 
 static void
 bxr_ui_hash_(bxr_ui_id_t *hash, const void *data, int size)
@@ -231,7 +340,7 @@ bxr_ui_get_id(bxr_ui_t *bxr_ui, const void *data, int size)
 {
   BXR_ASSERT(bxr_ui);
   int idx         = bxr_ui->id_stack_top;
-  bxr_ui_id_t res = (idx > 0) ? bxr_ui->id_stack[idx - 1] : HASH_INITIAL;
+  bxr_ui_id_t res = (idx > 0) ? bxr_ui->id_stack[idx - 1] : BXR_HASH_INITIAL;
   bxr_ui_hash_(&res, data, size);
   return res;
 }
@@ -240,7 +349,7 @@ void
 bxr_ui_push_id(bxr_ui_t *bxr_ui, const void *data, int size)
 {
   BXR_ASSERT(bxr_ui);
-  BXR_ASSERT(bxr_ui->id_stack_top < BXR_UI_STYLE_MOD_MAX);
+  BXR_ASSERT(bxr_ui->id_stack_top < BXR_UI_MAX_ID);
   bxr_ui->id_stack[bxr_ui->id_stack_top++] = bxr_ui_get_id(bxr_ui, data, size);
 }
 
@@ -250,4 +359,158 @@ bxr_ui_pop_id(bxr_ui_t *bxr_ui)
   BXR_ASSERT(bxr_ui);
   BXR_ASSERT(bxr_ui->id_stack_top > 0);
   bxr_ui->id_stack_top--;
+}
+
+/*
+ * Get the next command from the stack and initialize it with the given type.
+ * The caller is responsible for filling the rest of the command data.
+ */
+static bxr_ui_command_t_ *
+bxr_ui_command_next_(bxr_ui_t *ui, bxr_ui_command_e_ type)
+{
+  BXR_ASSERT(ui->command_stack_top < BXR_UI_MAX_COMMAND);
+
+  bxr_ui_command_t_ *cmd
+      = (bxr_ui_command_t_ *)&ui->command_stack[ui->command_stack_top++];
+  cmd->type = type;
+  return cmd;
+}
+
+static bxr_ui_command_t_ *
+bxr_ui_jump_(bxr_ui_t *ui, bxr_ui_command_t_ *dst)
+{
+  bxr_ui_command_t_ *cmd = bxr_ui_command_next_(ui, BXR_UI_COMMAND_JUMP);
+  cmd->jump.dst          = dst;
+  return cmd;
+}
+
+static void
+bxr_ui_clip_(bxr_ui_t *ui, bxr_rect_t rect)
+{
+  bxr_ui_command_t_ *cmd = bxr_ui_command_next_(ui, BXR_UI_COMMAND_CLIP);
+  cmd->clip.rect         = rect;
+}
+
+void
+bxr_ui_draw_rect(bxr_ui_t *ui, bxr_rect_t rect, bxr_color_t color)
+{
+  BXR_ASSERT(ui);
+  bxr_ui_command_t_ *cmd = bxr_ui_command_next_(ui, BXR_UI_COMMAND_RECT);
+  cmd->rect.rect         = rect;
+  cmd->rect.color        = color;
+}
+
+void
+bxr_ui_draw_box(bxr_ui_t *ui,
+                bxr_rect_t rect,
+                bxr_color_t color,
+                float thickness)
+{
+  BXR_ASSERT(ui);
+  bxr_ui_command_t_ *cmd = bxr_ui_command_next_(ui, BXR_UI_COMMAND_BOX);
+
+  cmd->box.rect      = rect;
+  cmd->box.color     = color;
+  cmd->box.thickness = thickness;
+}
+
+/**
+ * Touch the container LRU entry at the given index.
+ */
+static void
+bxr_ui_container_lru_touch_(bxr_ui_t *ui, int index)
+{
+  ui->container_lru[index].last_update = ui->frame;
+}
+
+/*
+ * Search the oldest container LRU entry and return its index.
+ */
+static int
+bxr_ui_container_lru_reuse_(bxr_ui_t *ui, bxr_ui_id_t id)
+{
+  int retval = -1;
+
+  int oldest_frame = ui->frame;
+  for (int i = 0; i < BXR_UI_MAX_CONTAINER; i++) {
+    if (ui->container_lru[i].last_update < oldest_frame) {
+      oldest_frame = ui->container_lru[i].last_update;
+      retval       = i;
+    }
+  }
+
+  BXR_ASSERT(retval != -1 && "No reusable ID found in container LRU");
+
+  ui->container_lru[retval].id = id;
+  bxr_ui_container_lru_touch_(ui, retval);
+
+  return retval;
+}
+
+/*
+ * Search the container LRU for the given ID and return its index, or -1 if not
+ * found.
+ */
+static int
+bxr_ui_container_lru_find_(bxr_ui_t *ui, bxr_ui_id_t id)
+{
+  for (int i = 0; i < BXR_UI_MAX_CONTAINER; i++) {
+    if (ui->container_lru[i].id == id) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/*
+ * Request a container by its ID. If the container is found in the LRU, it's
+ * reused and returned. Otherwise, the oldest container in the LRU is reused for
+ * the new ID and returned.
+ */
+static bxr_ui_container_t_ *
+bxr_ui_container_lru_request_(bxr_ui_t *ui, bxr_ui_id_t id)
+{
+  // Try to find the container in the LRU
+  int lru_index = bxr_ui_container_lru_find_(ui, id);
+  if (lru_index != -1) { // Container found in LRU, reuse it
+    bxr_ui_container_lru_touch_(ui, lru_index);
+    return &ui->containers[lru_index];
+  }
+
+  // Container not found in LRU, reuse the oldest one
+  int container_index            = bxr_ui_container_lru_reuse_(ui, id);
+  bxr_ui_container_t_ *container = &ui->containers[container_index];
+  container->head = container->tail = NULL;
+  container->focused_index          = BXR_UI_INVALID_ID;
+  return container;
+}
+
+/*
+ * Push the container in the root stack and in the container stack, so it's
+ * considered active and will receive commands, and save the head of the command
+ * stack.
+ */
+static void
+bxr_ui_begin_root_container_(bxr_ui_t *ui, bxr_ui_container_t_ *container)
+{
+  ui->container_root_stack[ui->container_root_stack_top++] = container;
+  ui->container_stack[ui->container_stack_top++]           = container;
+
+  container->head = bxr_ui_jump_(ui, container->head);
+}
+
+/*
+ * Pop the container from the container stack, so it's no longer active and
+ * won't receive commands, and save the tail of the command stack.
+ */
+static void
+ui_end_root_container_(bxr_ui_t *ui)
+{
+  bxr_ui_container_t_ *container
+      = ui->container_stack[--ui->container_stack_top];
+
+  ui->container_root_stack_top--;
+
+  container->tail           = bxr_ui_jump_(ui, container->tail);
+  container->head->jump.dst = ui->command_stack + ui->command_stack_top;
 }

@@ -11,8 +11,8 @@
  * Copyright (c) 2024 rxi
  */
 
-#ifndef BXR_UI_H_
-#define BXR_UI_H_
+#ifndef BXR_UI_INTERNAL_H_
+#define BXR_UI_INTERNAL_H_
 
 #include "bxr_ui.h"
 

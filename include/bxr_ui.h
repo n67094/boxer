@@ -8,6 +8,16 @@
  *
  * https://github.com/rxi/microui
  *
+ * For people familiar with microui, here's a non-exhaustive list of the main
+ * differences:
+ *
+ * - Gamepad support
+ * - Variable font size support
+ * - Image support
+ * - Dynamic string size
+ * - Cleaner code
+ * - Various fixes and improvements
+ *
  * Copyright (c) 2024 rxi
  */
 
@@ -17,6 +27,7 @@
 #include <SDL3/SDL.h>
 
 #include "bxr_color.h"
+#include "bxr_defs.h"
 
 typedef Uint32 bxr_ui_id_t;
 
@@ -36,22 +47,23 @@ typedef enum
   BXR_UI_STYLE_MAX
 } bxr_ui_style_e;
 
-bxr_ui_t *bxr_ui_create(void);
+BXR_API bxr_ui_t *bxr_ui_create(void);
 
-void bxr_ui_destroy(bxr_ui_t *ui);
+BXR_API void bxr_ui_destroy(bxr_ui_t *ui);
 
-void bxr_ui_begin(bxr_ui_t *ui);
+BXR_API void bxr_ui_begin(bxr_ui_t *ui);
 
-void bxr_ui_end(bxr_ui_t *ui);
+BXR_API void bxr_ui_end(bxr_ui_t *ui);
 
-void bxr_ui_style_push(bxr_ui_t *ui, bxr_ui_style_e style, bxr_color_t color);
+BXR_API void
+bxr_ui_style_push(bxr_ui_t *ui, bxr_ui_style_e style, bxr_color_t color);
 
-void bxr_ui_style_pop(bxr_ui_t *ui, int count);
+BXR_API void bxr_ui_style_pop(bxr_ui_t *ui, int count);
 
-bxr_ui_id_t bxr_ui_get_id(bxr_ui_t *ui, const void *data, int size);
+BXR_API bxr_ui_id_t bxr_ui_get_id(bxr_ui_t *ui, const void *data, int size);
 
-void bxr_ui_push_id(bxr_ui_t *ui, const void *data, int size);
+BXR_API void bxr_ui_push_id(bxr_ui_t *ui, const void *data, int size);
 
-void bxr_ui_pop_id(bxr_ui_t *ui);
+BXR_API void bxr_ui_pop_id(bxr_ui_t *ui);
 
 #endif // BXR_UI_H_
