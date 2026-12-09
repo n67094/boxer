@@ -40,6 +40,7 @@
 #include "bxr_shader.h"
 #include "bxr_string.h"
 #include "bxr_time.h"
+#include "bxr_ui.h"
 #include "bxr_unit.h"
 
 /**

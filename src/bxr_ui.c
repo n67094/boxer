@@ -8,6 +8,11 @@
 
 #define BXR_UI_INVALID_ID 0xFFFFFFFF
 
+// Asserts that the caller is between bxr_ui_begin() and bxr_ui_end()
+#define BXR_UI_ASSERT_BEGIN_(ui)                                               \
+  BXR_ASSERT((ui)->begin                                                       \
+             && "must be called between bxr_ui_begin() and bxr_ui_end()")
+
 typedef enum
 {
   BXR_UI_COMMAND_JUMP = 1,
@@ -110,6 +115,19 @@ typedef struct bxr_ui_container_s_
   int focused_index; // Widget (rect) focused index.
 } bxr_ui_container_t_;
 
+typedef struct bxr_ui_layout_s_
+{
+  bxr_rect_t body;   // Body of the layout, where elements can be placed.
+  bxr_rect_t next;   // The next rect to place an element.
+  bxr_vec2_t cursor; // Current position in the layout.
+  bxr_vec2_t size;   // Size requested.
+  bxr_vec2_t max;    // Max position reached.
+  int items_widths[BXR_UI_MAX_LAYOUT_COL]; // widths of the items in the row
+  int items_in_row;                        // number of items per row
+  int item_index;                          // current item index in the row
+  int next_row;                            // y position of the next row
+} bxr_ui_layout_t_;
+
 struct bxr_ui_s
 {
   bxr_ui_style_t_ _style; // Default style (copied to `style` on init).
@@ -135,6 +153,10 @@ struct bxr_ui_s
   bxr_ui_container_t_ *container_stack[BXR_UI_MAX_CONTAINER];
   size_t container_stack_top;
 
+  // Per-frame layout
+  bxr_ui_layout_t_ layout_stack[BXR_UI_MAX_LAYOUT];
+  size_t layout_stack_top;
+
   // Retained LRU cache (useful to reuse older containers when many windows are
   // open)
   bxr_ui_lru_t_ container_lru[BXR_UI_MAX_CONTAINER];
@@ -144,6 +166,8 @@ struct bxr_ui_s
 
   // Aging counter
   size_t frame;
+
+  bxr_ui_id_t top_window;
 
   // Track if the user called bxr_ui_begin()
   bool begin;
@@ -174,6 +198,7 @@ void
 bxr_ui_begin(bxr_ui_t *ui)
 {
   BXR_ASSERT(ui);
+  BXR_ASSERT(!ui->begin && "bxr_ui_begin() called twice without bxr_ui_end()");
 
   ui->style = &ui->_style;
 
@@ -187,12 +212,14 @@ bxr_ui_begin(bxr_ui_t *ui)
 static void
 bxr_ui_draw_clip_(bxr_ui_t *ui, bxr_rect_t rect)
 {
+  /*
   if (rect.w <= 0 || rect.h <= 0) {
     bxr_painter_reset_scissor();
     return;
   }
 
   bxr_painter_scissor((int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
+  */
 }
 
 static void
@@ -250,6 +277,7 @@ void
 bxr_ui_end(bxr_ui_t *ui)
 {
   BXR_ASSERT(ui);
+  BXR_ASSERT(ui->begin && "bxr_ui_end() called without bxr_ui_begin()");
   BXR_ASSERT(ui->id_stack_top == 0 && "ui_push_id()/ui_pop_id() missing pair");
   BXR_ASSERT(ui->style_mod_stack_top == 0
              && "ui_style_push()/ui_style_pop() missing pair");
@@ -285,42 +313,41 @@ bxr_ui_end(bxr_ui_t *ui)
 }
 
 void
-bxr_ui_style_push(bxr_ui_t *bxr_ui, bxr_ui_style_e style, bxr_color_t color)
+bxr_ui_style_push(bxr_ui_t *ui, bxr_ui_style_e style, bxr_color_t color)
 {
-  BXR_ASSERT(bxr_ui);
-  BXR_ASSERT(bxr_ui->begin);
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
   BXR_ASSERT(style >= 0 && style < BXR_UI_STYLE_MAX);
-  BXR_ASSERT(bxr_ui->style_mod_stack_top < BXR_UI_MAX_STYLE_MOD);
+  BXR_ASSERT(ui->style_mod_stack_top < BXR_UI_MAX_STYLE_MOD);
 
-  bxr_ui_style_mod_t_ *mod
-      = &bxr_ui->style_mod_stack[bxr_ui->style_mod_stack_top++];
+  bxr_ui_style_mod_t_ *mod = &ui->style_mod_stack[ui->style_mod_stack_top++];
 
   mod->style       = style;
   mod->colors      = color;
-  mod->prev_colors = bxr_ui->style->colors[style];
+  mod->prev_colors = ui->style->colors[style];
 
   // Apply the style modification to the current style.
-  bxr_ui->style->colors[style] = color;
+  ui->style->colors[style] = color;
 }
 
 void
-bxr_ui_style_pop(bxr_ui_t *bxr_ui, int count)
+bxr_ui_style_pop(bxr_ui_t *ui, int count)
 {
-  BXR_ASSERT(bxr_ui);
-  BXR_ASSERT(bxr_ui->begin);
-  BXR_ASSERT(count <= bxr_ui->style_mod_stack_top);
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+  BXR_ASSERT(count <= ui->style_mod_stack_top);
 
-  int new_top = bxr_ui->style_mod_stack_top - count;
+  int new_top = ui->style_mod_stack_top - count;
 
   BXR_ASSERT(new_top >= 0
              && "bxr_ui_style_pop() count exceeds the style stack top");
 
-  for (size_t i = bxr_ui->style_mod_stack_top; i > new_top; i--) {
-    bxr_ui_style_mod_t_ *mod          = &bxr_ui->style_mod_stack[i - 1];
-    bxr_ui->style->colors[mod->style] = mod->prev_colors;
+  for (size_t i = ui->style_mod_stack_top; i > new_top; i--) {
+    bxr_ui_style_mod_t_ *mod      = &ui->style_mod_stack[i - 1];
+    ui->style->colors[mod->style] = mod->prev_colors;
   }
 
-  bxr_ui->style_mod_stack_top = new_top;
+  ui->style_mod_stack_top = new_top;
 }
 
 /* 32-bit FNV-1a hash */
@@ -336,29 +363,32 @@ bxr_ui_hash_(bxr_ui_id_t *hash, const void *data, int size)
 }
 
 bxr_ui_id_t
-bxr_ui_get_id(bxr_ui_t *bxr_ui, const void *data, int size)
+bxr_ui_get_id(bxr_ui_t *ui, const void *data, int size)
 {
-  BXR_ASSERT(bxr_ui);
-  int idx         = bxr_ui->id_stack_top;
-  bxr_ui_id_t res = (idx > 0) ? bxr_ui->id_stack[idx - 1] : BXR_HASH_INITIAL;
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+  int idx         = ui->id_stack_top;
+  bxr_ui_id_t res = (idx > 0) ? ui->id_stack[idx - 1] : BXR_HASH_INITIAL;
   bxr_ui_hash_(&res, data, size);
   return res;
 }
 
 void
-bxr_ui_push_id(bxr_ui_t *bxr_ui, const void *data, int size)
+bxr_ui_push_id(bxr_ui_t *ui, const void *data, int size)
 {
-  BXR_ASSERT(bxr_ui);
-  BXR_ASSERT(bxr_ui->id_stack_top < BXR_UI_MAX_ID);
-  bxr_ui->id_stack[bxr_ui->id_stack_top++] = bxr_ui_get_id(bxr_ui, data, size);
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+  BXR_ASSERT(ui->id_stack_top < BXR_UI_MAX_ID);
+  ui->id_stack[ui->id_stack_top++] = bxr_ui_get_id(ui, data, size);
 }
 
 void
-bxr_ui_pop_id(bxr_ui_t *bxr_ui)
+bxr_ui_pop_id(bxr_ui_t *ui)
 {
-  BXR_ASSERT(bxr_ui);
-  BXR_ASSERT(bxr_ui->id_stack_top > 0);
-  bxr_ui->id_stack_top--;
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+  BXR_ASSERT(ui->id_stack_top > 0);
+  ui->id_stack_top--;
 }
 
 /*
@@ -504,7 +534,7 @@ bxr_ui_begin_root_container_(bxr_ui_t *ui, bxr_ui_container_t_ *container)
  * won't receive commands, and save the tail of the command stack.
  */
 static void
-ui_end_root_container_(bxr_ui_t *ui)
+bxr_ui_end_root_container_(bxr_ui_t *ui)
 {
   bxr_ui_container_t_ *container
       = ui->container_stack[--ui->container_stack_top];
@@ -513,4 +543,244 @@ ui_end_root_container_(bxr_ui_t *ui)
 
   container->tail           = bxr_ui_jump_(ui, container->tail);
   container->head->jump.dst = ui->command_stack + ui->command_stack_top;
+}
+
+void
+bxr_ui_layout_row(bxr_ui_t *ui,
+                  int items_in_row,
+                  const int *item_widths,
+                  int height)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+}
+
+void
+bxr_ui_layout_begin_column(bxr_ui_t *ui)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+
+  bxr_rect_t body = bxr_ui_layout_next(ui);
+
+  bxr_ui_layout_t_ *layout = &ui->layout_stack[ui->layout_stack_top++];
+  BXR_MEMSET(layout, 0, sizeof(bxr_ui_layout_t_));
+
+  layout->body = body;
+  layout->max  = (bxr_vec2_t){ .x = -0x1000000, .y = -0x1000000 };
+
+  int width = -1;
+  bxr_ui_layout_row(ui,
+                    1,
+                    &width,
+                    0); // default to a single column with auto width
+}
+
+void
+bxr_ui_layout_end_column(bxr_ui_t *ui)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+
+  bxr_ui_layout_t_ *child = &ui->layout_stack[ui->layout_stack_top - 1];
+
+  BXR_ASSERT(ui->layout_stack_top > 1);
+  ui->layout_stack_top--;
+
+  bxr_ui_layout_t_ *parent = &ui->layout_stack[ui->layout_stack_top - 1];
+
+  parent->cursor.x = bxr_max(parent->cursor.x,
+                             child->cursor.x + child->body.x - parent->body.x);
+
+  parent->next_row = bxr_max(parent->next_row,
+                             child->next_row + child->body.y - parent->body.y);
+
+  parent->max.x = bxr_max(parent->max.x, child->max.x);
+  parent->max.y = bxr_max(parent->max.y, child->max.y);
+}
+
+void
+bxr_ui_layout_width(bxr_ui_t *ui, int width)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+
+  bxr_ui_layout_t_ *layout = &ui->layout_stack[ui->layout_stack_top - 1];
+  layout->size.x           = width;
+}
+
+void
+bxr_ui_layout_height(bxr_ui_t *ui, int height)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+
+  bxr_ui_layout_t_ *layout = &ui->layout_stack[ui->layout_stack_top - 1];
+  layout->size.y           = height;
+}
+
+void
+bxr_ui_layout_set_next(bxr_ui_t *ui, bxr_rect_t rect, int relative)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+}
+
+bxr_rect_t
+bxr_ui_layout_next(bxr_ui_t *ui)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+
+  bxr_ui_layout_t_ *layout = &ui->layout_stack[ui->layout_stack_top - 1];
+
+  bxr_rect_t retval = { 0 };
+
+  // Check if we need to move to the next row before getting the next layout
+  // rect.
+  if (layout->item_index == layout->items_in_row) {
+    bxr_ui_layout_row(ui, layout->items_in_row, NULL, layout->size.y);
+  }
+
+  // Calculate the rect for the next item in the layout.
+  retval.x = layout->cursor.x;
+  retval.y = layout->cursor.y;
+  retval.w = (layout->items_in_row > 0)
+                 ? layout->items_widths[layout->item_index]
+                 : layout->size.x;
+  retval.h = layout->size.y;
+
+  // Adjust width and height based on size requested.
+  if (retval.w == 0) {
+    retval.w = layout->size.x;
+  }
+  if (retval.h == 0) {
+    retval.h = layout->size.y;
+  }
+
+  // Adjust width and height based on the remaining space.
+  if (retval.w < 0) {
+    retval.w = layout->body.w - retval.x;
+  }
+  if (retval.h < 0) {
+    retval.h = layout->body.h - retval.y;
+  }
+
+  layout->item_index++;
+
+  // Update layout cursor and max position.
+  layout->cursor.x += retval.w;
+
+  // This ensures that the next row will be positioned below the current item.
+  layout->next_row = bxr_max(layout->next_row, retval.y + retval.h);
+
+  // Apply body offset to the returned rect, so it's positioned correctly in
+  // the layout.
+  retval.x += layout->body.x;
+  retval.y += layout->body.y;
+
+  // Update max position reached in the layout.
+  layout->max.x = bxr_max(layout->max.x, retval.x + retval.w);
+  layout->max.y = bxr_max(layout->max.y, retval.y + retval.h);
+
+  return retval;
+}
+
+int
+bxr_ui_begin_window(bxr_ui_t *ui,
+                    const char *title,
+                    bxr_rect_t rect,
+                    bxr_ui_opt_e opts)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+
+  float thickness = 1.0f;
+
+  bxr_ui_id_t id = bxr_ui_get_id(ui, title, strlen(title));
+  ui->top_window = id;
+
+  bxr_ui_container_t_ *container = bxr_ui_container_lru_request_(ui, id);
+  if (!container) {
+    return -1;
+  }
+
+  bxr_ui_begin_root_container_(ui, container);
+
+  container->id   = id;
+  container->rect = rect;
+
+  if (~opts & BXR_UI_OPT_NO_BORDER) {
+    container->body = (bxr_rect_t){ .x = rect.x + thickness,
+                                    .y = rect.y + thickness,
+                                    .w = rect.w - (thickness * 2),
+                                    .h = rect.h - (thickness * 2) };
+  } else {
+    container->body = rect;
+  }
+
+  // TODO focus
+  // TODO navigation
+
+  // Set the clipping rectangle to the window's rectangle
+  bxr_ui_clip_(ui, container->rect);
+
+  // Draw frame
+  if (~opts & BXR_UI_OPT_NO_BACKGROUND) {
+    bxr_ui_draw_rect(
+        ui, rect, ui->style->colors[BXR_UI_STYLE_WINDOW_BACKGROUND]);
+  }
+
+  // Draw border
+  if (~opts & BXR_UI_OPT_NO_BORDER) {
+    bxr_ui_draw_box(
+        ui, rect, ui->style->colors[BXR_UI_STYLE_WINDOW_BORDER], 1.0f);
+  }
+
+  // Title
+  if (~opts & BXR_UI_OPT_NO_TITLE) {
+    // TODO
+  }
+
+  // Reset clipping to the entire window area for the content
+  bxr_ui_clip_(ui, (bxr_rect_t){ .x = 0, .y = 0, .w = -1, .h = -1 });
+
+  // Stack a new layout with the body of the container
+  bxr_ui_layout_t_ *layout = &ui->layout_stack[ui->layout_stack_top++];
+  BXR_MEMSET(layout, 0, sizeof(bxr_ui_layout_t_));
+
+  layout->body = container->body;
+  layout->max  = (bxr_vec2_t){ .x = -0x1000000, .y = -0x1000000 };
+
+  int width = -1;
+  bxr_ui_layout_row(ui,
+                    1,
+                    &width,
+                    0); // default to a single column with auto width
+
+  // Auto resize container to fit content
+  if (opts & BXR_UI_OPT_AUTO_SIZE) {
+    container->rect.w = layout->body.w;
+    container->rect.h = layout->body.h;
+    container->body.w = layout->body.w;
+    container->body.h = layout->body.h;
+  }
+
+  return 0;
+}
+
+bool
+bxr_ui_end_window(bxr_ui_t *ui)
+{
+  BXR_ASSERT(ui);
+  BXR_UI_ASSERT_BEGIN_(ui);
+
+  // TODO focus
+  // TODO navigation
+
+  ui->layout_stack_top--;
+
+  bxr_ui_end_root_container_(ui);
+
+  return true;
 }

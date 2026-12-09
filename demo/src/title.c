@@ -18,6 +18,8 @@ static bxr_image_t _img_background;
 static bxr_image_t _img_title;
 static bxr_image_t _img_press_start;
 
+static bxr_ui_t *_ui;
+
 static Uint64 _blink_acc = 0;
 static bool _blink       = true;
 
@@ -27,6 +29,8 @@ title_setup(void)
   _img_title       = bxr_image_create(ASSET_TITLE);
   _img_background  = bxr_image_create(ASSET_TITLE_BACKGROUND);
   _img_press_start = bxr_image_create(ASSET_TITLE_PRESS_START);
+
+  _ui = bxr_ui_create();
 }
 
 void
@@ -97,6 +101,16 @@ title_render(double alpha)
 
   bxr_painter_reset_image(0);
   bxr_painter_set_blendmode(BXR_BLENDMODE_NONE);
+
+  // UI
+
+  bxr_ui_begin(_ui);
+  {
+    bxr_ui_begin_window(_ui, "Test", (bxr_rect_t){ 10, 10, 50, 50 }, 0);
+
+    bxr_ui_end_window(_ui);
+  }
+  bxr_ui_end(_ui);
 }
 
 void
@@ -106,4 +120,6 @@ title_teardown(void)
   bxr_image_destroy(_img_press_start);
   bxr_image_destroy(_img_title);
   bxr_image_destroy(_img_background);
+
+  bxr_ui_destroy(_ui);
 }

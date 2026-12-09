@@ -173,4 +173,14 @@
  */
 #define BXR_UI_MAX_ROOT_CONTAINER 64
 
+/*
+ * Max number of layout (per frame)
+ */
+#define BXR_UI_MAX_LAYOUT 64
+
+/*
+ * Max number of columns in a layout.
+ */
+#define BXR_UI_MAX_LAYOUT_COL 32
+
 #endif // BXR_CONFIG_H_
