@@ -15,8 +15,6 @@
 #include "bxr_sampler_internal.h"
 #include "bxr_shader_internal.h"
 
-#include "bxr_sdl_gp.h"
-
 // Game callbacks, given by the entry point in bxr_main.h.
 static bxr_game_callbacks_t game_ = { 0 };
 
@@ -80,10 +78,6 @@ bxr_app_init(const bxr_game_callbacks_t *game, int argc, char **argv)
   BXR_ASSERT(config->title);
   BXR_ASSERT(config->width > 0);
   BXR_ASSERT(config->height > 0);
-  BXR_ASSERT(config->virtual_width > 0
-             && config->virtual_width <= config->width);
-  BXR_ASSERT(config->virtual_height > 0
-             && config->virtual_height <= config->height);
   BXR_ASSERT(config->fullscreen == true || config->fullscreen == false);
   BXR_ASSERT(config->resizable == true || config->resizable == false);
 
@@ -98,8 +92,6 @@ bxr_app_init(const bxr_game_callbacks_t *game, int argc, char **argv)
   context->config.title          = config->title;
   context->config.width          = config->width;
   context->config.height         = config->height;
-  context->config.virtual_width  = config->virtual_width;
-  context->config.virtual_height = config->virtual_height;
   context->config.fullscreen     = config->fullscreen;
   context->config.resizable      = config->resizable;
   context->config.vsync          = config->vsync;
@@ -165,9 +157,10 @@ bxr_app_init(const bxr_game_callbacks_t *game, int argc, char **argv)
                                          context->window,
                                          SDL_GPU_PRESENTMODE_MAILBOX)) {
       present_mode = SDL_GPU_PRESENTMODE_MAILBOX;
-    } else if (SDL_WindowSupportsGPUPresentMode(context->gpu_device,
-                                                context->window,
-                                                SDL_GPU_PRESENTMODE_IMMEDIATE)) {
+    } else if (SDL_WindowSupportsGPUPresentMode(
+                   context->gpu_device,
+                   context->window,
+                   SDL_GPU_PRESENTMODE_IMMEDIATE)) {
       present_mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
   }
@@ -280,6 +273,22 @@ bxr_app_iterate(void)
     lag_ns = max_lag_ns;
   }
 
+  while (lag_ns >= delta_ns) {
+    bxr_mouse_begin_frame();
+    bxr_gamepad_begin_frame();
+    bxr_audio_begin_frame();
+    bxr_keyboard_begin_frame();
+
+    // --- Update here (fixed timestep) ---
+
+    game_.update((double)delta_ns / SDL_NS_PER_MS);
+
+    lag_ns -= delta_ns;
+    ++ups_count;
+  }
+
+  double alpha = (double)lag_ns / (double)delta_ns;
+
   // Acquire a command buffer for the current frame
   SDL_GPUCommandBuffer *cmd_buffer
       = SDL_AcquireGPUCommandBuffer(context->gpu_device);
@@ -290,57 +299,28 @@ bxr_app_iterate(void)
     return SDL_APP_FAILURE;
   }
 
-  if (!SDL_GPBegin(context->config.virtual_width,
-                   context->config.virtual_height)) {
-    bxr_set_error("Failed to begin painter frame (error: %s)",
-                  SDL_GPGetErrorMessage(SDL_GPGetLastError()));
+  // Acquire the swapchain texture for the current frame
+  SDL_GPUTexture *swapchain_texture = NULL;
+
+  SDL_WaitAndAcquireGPUSwapchainTexture(
+      cmd_buffer, context->window, &swapchain_texture, NULL, NULL);
+
+  if (!swapchain_texture) {
+    bxr_set_error("Failed to acquire swapchain texture (error: %s)",
+                  SDL_GetError());
     BXR_LOG_ERROR("%s", bxr_get_error());
     SDL_CancelGPUCommandBuffer(cmd_buffer);
     return SDL_APP_FAILURE;
   }
-  {
-    while (lag_ns >= delta_ns) {
-      bxr_mouse_begin_frame();
-      bxr_gamepad_begin_frame();
-      bxr_audio_begin_frame();
-      bxr_keyboard_begin_frame();
 
-      // --- Update here (fixed timestep) ---
+  // --- Render here (use alpha for interpolation if needed) ---
 
-      game_.update((double)delta_ns / SDL_NS_PER_MS); // this use SDL_GP API
+  // The game opens its own painter passes (bxr_painter_begin/end) onto this
+  // frame, each one with its own coordinate space.
+  bxr_painter_set_frame(cmd_buffer, swapchain_texture);
+  game_.render(alpha);
+  bxr_painter_set_frame(NULL, NULL);
 
-      lag_ns -= delta_ns;
-      ++ups_count;
-    }
-
-    double alpha = (double)lag_ns / (double)delta_ns;
-
-    // --- Render here (use alpha for interpolation if needed) ---
-
-    game_.render(alpha); // this use SDL_GP API
-
-    // Acquire the swapchain texture for the current frame
-    SDL_GPUTexture *swapchain_texture = NULL;
-
-    SDL_WaitAndAcquireGPUSwapchainTexture(
-        cmd_buffer, context->window, &swapchain_texture, NULL, NULL);
-
-    if (!swapchain_texture) {
-      bxr_set_error("Failed to acquire swapchain texture (error: %s)",
-                    SDL_GetError());
-      BXR_LOG_ERROR("%s", bxr_get_error());
-      SDL_CancelGPUCommandBuffer(cmd_buffer);
-      return SDL_APP_FAILURE;
-    }
-
-    // Not fatal, the frame is dropped and the next one is tried
-    if (!SDL_GPFlush(cmd_buffer, swapchain_texture)) {
-      bxr_set_error("Failed to flush painter (error: %s)",
-                    SDL_GPGetErrorMessage(SDL_GPGetLastError()));
-      BXR_LOG_ERROR("%s", bxr_get_error());
-    }
-  }
-  SDL_GPEnd();
   SDL_SubmitGPUCommandBuffer(cmd_buffer);
 
   ++fps_count;

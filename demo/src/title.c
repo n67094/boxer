@@ -6,10 +6,11 @@
 #include "title.h"
 
 scene_t SCENE_TITLE = {
-  .setup    = title_setup,
-  .update   = title_update,
-  .render   = title_render,
-  .teardown = title_teardown,
+  .setup       = title_setup,
+  .update      = title_update,
+  .render_game = title_render_game,
+  .render_ui   = title_render_ui,
+  .teardown    = title_teardown,
 };
 
 #define PRESS_START_BLINK 500
@@ -49,7 +50,7 @@ title_update(double delta_ms)
 }
 
 void
-title_render(double alpha)
+title_render_game(double alpha)
 {
   bxr_painter_set_blendmode(BXR_BLENDMODE_BLEND);
   bxr_painter_set_color(BXR_COLOR_WHITE);
@@ -101,12 +102,16 @@ title_render(double alpha)
 
   bxr_painter_reset_image(0);
   bxr_painter_set_blendmode(BXR_BLENDMODE_NONE);
+}
 
-  // UI
+void
+title_render_ui(double alpha)
+{
+  (void)alpha;
 
   bxr_ui_begin(_ui);
   {
-    bxr_ui_begin_window(_ui, "Test", (bxr_rect_t){ 10, 10, 50, 50 }, 0);
+    bxr_ui_begin_window(_ui, "Test", (bxr_rect_t){ 10, 10, 200, 200 }, 0);
 
     bxr_ui_end_window(_ui);
   }

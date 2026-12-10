@@ -30,9 +30,6 @@
  *   _config.width          = 960;
  *   _config.height         = 540;
  *
- *   _config.virtual_width  = 320;
- *   _config.virtual_height = 180;
- *
  *   return &_config;
  * }
  *
@@ -41,9 +38,18 @@
  * void bxr_game_update(double delta_ms) { ... }
  *
  * void bxr_game_render(double alpha) {
+ *   // Game, drawn at 320x180 and scaled to the window
+ *   bxr_painter_begin(320, 180);
  *   bxr_painter_set_color(BXR_COLOR_BLACK);
  *   bxr_painter_clear();
  *   ...
+ *   bxr_painter_end();
+ *
+ *   // UI, drawn at the window size
+ *   bxr_vec2_t win = bxr_context_get_window_dimensions();
+ *   bxr_painter_begin(win.x, win.y);
+ *   ...
+ *   bxr_painter_end();
  * }
  *
  * void bxr_game_teardown(void) { ... }       // release assets, destroy state
@@ -73,9 +79,6 @@
  *
  * `width` and `height` initial window size in window coordinates, > 0.
  *
- * `virtual_width` and `virtual_height` resolution the game draws in, > 0 and
- * not larger than `width` and `height`.
- *
  * `fullscreen` create the window in fullscreen mode.
  *
  * `resizable` allow the user to resize the window.
@@ -93,9 +96,6 @@ typedef struct bxr_game_config_s
 
   unsigned int width;
   unsigned int height;
-
-  unsigned int virtual_width;
-  unsigned int virtual_height;
 
   bool fullscreen;
   bool resizable;
@@ -144,8 +144,10 @@ extern void bxr_game_update(double delta_ms);
 /**
  * Draw the current game state, implemented by the user.
  *
- * Called once per frame after the updates. Drawing
- * coordinates are in the virtual resolution from the configuration.
+ * Called once per frame after the updates. Drawing happens in painter passes
+ * opened and closed here with `bxr_painter_begin()` and `bxr_painter_end()`,
+ * each one with its own resolution (e.g. the game scaled up, the UI at the
+ * window size, see `bxr_context_get_window_dimensions()`).
  *
  * `alpha` how far the current time is between the last update and the next
  * one, in [0, 1), used to interpolate between the previous and current update

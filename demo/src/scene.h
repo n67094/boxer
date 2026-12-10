@@ -5,7 +5,8 @@ typedef struct scene_s
 {
   void (*setup)(void);
   void (*update)(double delta_ms);
-  void (*render)(double alpha);
+  void (*render_game)(double alpha);
+  void (*render_ui)(double alpha); // optional, drawn at the window resolution
   void (*teardown)(void);
 } scene_t;
 
@@ -15,7 +16,9 @@ void scene_setup(void);
 
 void scene_update(double delta_ms);
 
-void scene_render(double alpha);
+void scene_render_game(double alpha);
+
+void scene_render_ui(double alpha);
 
 void scene_teardown(void);
 

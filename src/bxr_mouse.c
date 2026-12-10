@@ -40,18 +40,21 @@ typedef struct bxr_mouse_s_
 static Uint32 initialized_ = 0;
 static bxr_mouse_t_ mouse_ = { 0 };
 
+// Map window coordinates into a width x height space stretched over the window
 static bxr_vec2_t
-to_virtual_(float x, float y)
+to_space_(float x, float y, int width, int height)
 {
-  bxr_vec2_t window_dim  = bxr_context_get_window_dimensions();
-  bxr_vec2_t virtual_dim = bxr_context_get_virtual_window_dimensions();
+  BXR_ASSERT(width > 0);
+  BXR_ASSERT(height > 0);
+
+  bxr_vec2_t window_dim = bxr_context_get_window_dimensions();
 
   if (window_dim.x <= 0 || window_dim.y <= 0) {
     return bxr_vec2_create(0, 0);
   }
 
-  return bxr_vec2_create(x * (virtual_dim.x / window_dim.x),
-                         y * (virtual_dim.y / window_dim.y));
+  return bxr_vec2_create(x * ((float)width / window_dim.x),
+                         y * ((float)height / window_dim.y));
 }
 
 bool
@@ -161,11 +164,11 @@ bxr_mouse_wheel_motion(float x, float y)
 }
 
 bxr_vec2_t
-bxr_mouse_pos(void)
+bxr_mouse_pos(int width, int height)
 {
   BXR_ASSERT(initialized_ == BXR_INIT_COOKIE);
 
-  return to_virtual_(mouse_.frame_x, mouse_.frame_y);
+  return to_space_(mouse_.frame_x, mouse_.frame_y, width, height);
 }
 
 bxr_vec2_t
@@ -176,11 +179,11 @@ bxr_mouse_window_pos(void)
 }
 
 bxr_vec2_t
-bxr_mouse_prev_pos(void)
+bxr_mouse_prev_pos(int width, int height)
 {
   BXR_ASSERT(initialized_ == BXR_INIT_COOKIE);
 
-  return to_virtual_(mouse_.prev_x, mouse_.prev_y);
+  return to_space_(mouse_.prev_x, mouse_.prev_y, width, height);
 }
 
 bxr_vec2_t

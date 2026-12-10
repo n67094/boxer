@@ -89,6 +89,7 @@ typedef union
 
 typedef struct bxr_ui_style_s_
 {
+  int padding;
   bxr_color_t colors[BXR_UI_STYLE_MAX];
 } bxr_ui_style_t_;
 
@@ -173,6 +174,18 @@ struct bxr_ui_s
   bool begin;
 };
 
+static bxr_ui_style_t_ default_style = {
+  .padding = 4,
+  .colors = {
+    BXR_COLOR_BLACK, /* BXR_UI_STYLE_WINDOW_BACKGROUND */
+    BXR_COLOR_GRAY, /* BXR_UI_STYLE_WINDOW_BORDER */
+    BXR_COLOR_WHITE, /* BXR_UI_STYLE_WINDOW_TITLE */
+    BXR_COLOR_NSIX_RED, /* BXR_UI_STYLE_WINDOW_TITLE_BACKGROUND */
+    BXR_COLOR_WHITE, /* BXR_UI_STYLE_TEXT */
+    BXR_COLOR_GRAY, /* BXR_UI_STYLE_TEXT_DISABLED */
+  },
+};
+
 bxr_ui_t *
 bxr_ui_create()
 {
@@ -180,6 +193,11 @@ bxr_ui_create()
   BXR_NEW(ui);
 
   BXR_MEMSET(ui, 0, sizeof(bxr_ui_t));
+
+  ui->_style = default_style;
+  ui->style  = &ui->_style;
+
+  ui->top_window = BXR_UI_INVALID_ID;
 
   return ui;
 }
@@ -739,7 +757,16 @@ bxr_ui_begin_window(bxr_ui_t *ui,
 
   // Title
   if (~opts & BXR_UI_OPT_NO_TITLE) {
-    // TODO
+    float font_size = 14.0f;
+
+    float height = (ui->style->padding * 2) + font_size;
+
+    bxr_ui_draw_rect(ui,
+                     (bxr_rect_t){ .x = container->body.x,
+                                   .y = container->body.y,
+                                   .w = container->body.w,
+                                   .h = height },
+                     ui->style->colors[BXR_UI_STYLE_WINDOW_TITLE_BACKGROUND]);
   }
 
   // Reset clipping to the entire window area for the content

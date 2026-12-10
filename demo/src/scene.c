@@ -5,8 +5,12 @@ empty()
 {
 }
 
-scene_t scene
-    = { .setup = empty, .update = empty, .render = empty, .teardown = empty };
+scene_t scene = {
+  .setup       = empty,
+  .update      = empty,
+  .render_game = empty,
+  .teardown    = empty,
+};
 
 void
 scene_setup()
@@ -19,9 +23,16 @@ scene_update(double delta_ms)
   scene.update(delta_ms);
 }
 void
-scene_render(double alpha)
+scene_render_game(double alpha)
 {
-  scene.render(alpha);
+  scene.render_game(alpha);
+}
+void
+scene_render_ui(double alpha)
+{
+  if (scene.render_ui) {
+    scene.render_ui(alpha);
+  }
 }
 void
 scene_teardown()

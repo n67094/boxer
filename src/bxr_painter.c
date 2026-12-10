@@ -1,13 +1,17 @@
 #include <SDL3/SDL.h>
 
 #include "bxr_assert.h"
-#include "bxr_context_internal.h"
 #include "bxr_defs.h"
 #include "bxr_error.h"
+#include "bxr_log.h"
 #include "bxr_painter_internal.h"
 #include "bxr_sdl_gp.h"
 
 static Uint32 initialized_ = 0;
+
+// Frame the painter passes draw onto, only set during the game render.
+static SDL_GPUCommandBuffer *frame_cmd_buffer_ = NULL;
+static SDL_GPUTexture *frame_texture_          = NULL;
 
 bool
 bxr_painter_setup(const bxr_painter_desc_t *desc)
@@ -45,6 +49,49 @@ bxr_painter_teardown()
   SDL_GPShutdown();
 
   initialized_ = 0;
+}
+
+void
+bxr_painter_set_frame(SDL_GPUCommandBuffer *cmd_buffer, SDL_GPUTexture *texture)
+{
+  BXR_ASSERT(initialized_ == BXR_INIT_COOKIE);
+  BXR_ASSERT((cmd_buffer == NULL) == (texture == NULL));
+
+  frame_cmd_buffer_ = cmd_buffer;
+  frame_texture_    = texture;
+}
+
+bool
+bxr_painter_begin(int width, int height)
+{
+  BXR_ASSERT(initialized_ == BXR_INIT_COOKIE);
+  BXR_ASSERT(frame_cmd_buffer_ && frame_texture_
+             && "bxr_painter_begin() called outside of bxr_game_render()");
+  BXR_ASSERT(width > 0);
+  BXR_ASSERT(height > 0);
+
+  if (!SDL_GPBegin(width, height)) {
+    return bxr_set_error("Failed to begin painter pass (error: %s)",
+                         SDL_GPGetErrorMessage(SDL_GPGetLastError()));
+  }
+
+  return true;
+}
+
+void
+bxr_painter_end(void)
+{
+  BXR_ASSERT(initialized_ == BXR_INIT_COOKIE);
+  BXR_ASSERT(frame_cmd_buffer_ && frame_texture_);
+
+  // Not fatal, the pass is dropped
+  if (!SDL_GPFlush(frame_cmd_buffer_, frame_texture_)) {
+    bxr_set_error("Failed to flush painter pass (error: %s)",
+                  SDL_GPGetErrorMessage(SDL_GPGetLastError()));
+    BXR_LOG_ERROR("%s", bxr_get_error());
+  }
+
+  SDL_GPEnd();
 }
 
 void
@@ -153,7 +200,6 @@ bxr_painter_reset_blendmode(void)
 void
 bxr_painter_set_color(bxr_color_t color)
 {
-
   SDL_Color sdl_color = {
     .r = color.r,
     .g = color.g,
@@ -227,23 +273,7 @@ bxr_painter_reset_sampler(int channel)
 void
 bxr_painter_scissor(int x, int y, int w, int h)
 {
-  // Scale the scissor rectangle from virtual coordinates to actual coordinates
-
-  bxr_context_t *context = bxr_context_get();
-
-  float width  = context->config.width;
-  float height = context->config.height;
-
-  int virtual_width  = context->config.virtual_width;
-  int virtual_height = context->config.virtual_height;
-
-  BXR_ASSERT(virtual_width > 0);
-  BXR_ASSERT(virtual_height > 0);
-
-  float factor_x = width / virtual_width;
-  float factor_y = height / virtual_height;
-
-  SDL_GPScissor(x * factor_x, y * factor_y, w * factor_x, h * factor_y);
+  SDL_GPScissor(x, y, w, h);
 }
 
 void
