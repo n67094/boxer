@@ -11,6 +11,7 @@
 
 #include "bxr_color.h"
 #include "bxr_defs.h"
+#include "bxr_font.h"
 #include "bxr_math.h"
 
 typedef Uint32 bxr_ui_id_t;
@@ -56,6 +57,8 @@ BXR_API bxr_ui_id_t bxr_ui_get_id(bxr_ui_t *ui, const void *data, int size);
 BXR_API void bxr_ui_push_id(bxr_ui_t *ui, const void *data, int size);
 
 BXR_API void bxr_ui_pop_id(bxr_ui_t *ui);
+
+BXR_API void bxr_ui_set_font(bxr_ui_t *ui, bxr_font_t *font);
 
 /**
  * Begin a new column in the current layout.

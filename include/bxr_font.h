@@ -53,12 +53,12 @@ typedef struct bxr_font_s bxr_font_t;
  *
  * **Note**: the caller must free the result with `bxr_font_destroy()`.
  */
-bxr_font_t *bxr_font_create(bxr_image_t image,
-                            char first_char,
-                            const Uint32 *glyph_widths,
-                            size_t glyph_widths_size,
-                            Uint32 glyph_height,
-                            Uint32 glyph_pitch);
+BXR_API bxr_font_t *bxr_font_create(bxr_image_t image,
+                                    char first_char,
+                                    const Uint32 *glyph_widths,
+                                    size_t glyph_widths_size,
+                                    Uint32 glyph_height,
+                                    Uint32 glyph_pitch);
 
 /**
  * Destroy a font and free its memory.
@@ -67,7 +67,9 @@ bxr_font_t *bxr_font_create(bxr_image_t image,
  *
  * `font` the font to destroy. Must not be NULL.
  */
-void bxr_font_destroy(bxr_font_t *font);
+BXR_API void bxr_font_destroy(bxr_font_t *font);
+
+BXR_API bxr_image_t bxr_font_get_image(const bxr_font_t *font);
 
 /**
  * Get the atlas cell of a character.
@@ -81,7 +83,10 @@ void bxr_font_destroy(bxr_font_t *font);
  *
  * `return` true if the character has a glyph in the atlas, false otherwise.
  */
-bool bxr_font_get_glyph(const bxr_font_t *font, char c, bxr_rect_t *out);
+BXR_API bool
+bxr_font_get_glyph(const bxr_font_t *font, char c, bxr_rect_t *out);
+
+BXR_API int bxr_font_get_glyph_height(const bxr_font_t *font);
 
 /**
  * Measure the size of a text drawn with a font.
@@ -96,7 +101,8 @@ bool bxr_font_get_glyph(const bxr_font_t *font, char c, bxr_rect_t *out);
  * `return` the width of the widest line and the total height of all lines,
  * in pixels, multiplied by `scale`.
  */
-bxr_vec2_t
-bxr_font_measure(const bxr_font_t *font, const char *text, float scale);
+BXR_API bxr_vec2_t bxr_font_measure(const bxr_font_t *font,
+                                    const char *text,
+                                    float scale);
 
 #endif // BXR_FONT_H_

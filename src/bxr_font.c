@@ -89,6 +89,12 @@ bxr_font_get_glyph(const bxr_font_t *font, char c, bxr_rect_t *out)
   return true;
 }
 
+int
+bxr_font_get_glyph_height(const bxr_font_t *font)
+{
+  return font->glyph_height;
+}
+
 bxr_vec2_t
 bxr_font_measure(const bxr_font_t *font, const char *text, float scale)
 {

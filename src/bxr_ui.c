@@ -2,9 +2,11 @@
 #include "bxr_assert.h"
 #include "bxr_color.h"
 #include "bxr_config.h"
+#include "bxr_font.h"
 #include "bxr_math.h"
 #include "bxr_mem.h"
 #include "bxr_painter.h"
+#include "bxr_string.h"
 
 #define BXR_UI_INVALID_ID 0xFFFFFFFF
 
@@ -60,8 +62,7 @@ typedef struct bxr_ui_text_command_s_
 {
   bxr_ui_command_base_t_ base;
   bxr_vec2_t pos;
-  bxr_color_t bg_color;
-  bxr_color_t fg_color;
+  bxr_color_t color;
   char str[BXR_UI_STR_MAX];
 } bxr_ui_text_command_t_;
 
@@ -70,9 +71,9 @@ typedef struct bxr_ui_control_command_s_
   bxr_ui_command_base_t_ base;
   bxr_rect_t rect;
   bxr_vec2_t pos;
-  bxr_color_t bg_color;
-  bxr_color_t fg_color;
+  bxr_color_t color;
   char str[BXR_UI_STR_MAX];
+  size_t len;
 } bxr_ui_control_command_t_;
 
 typedef union
@@ -133,6 +134,8 @@ struct bxr_ui_s
 {
   bxr_ui_style_t_ _style; // Default style (copied to `style` on init).
   bxr_ui_style_t_ *style; // Current style (can be modified by user).
+
+  bxr_font_t *font;
 
   // Per-frame stack of commands
   bxr_ui_command_t_ command_stack[BXR_UI_MAX_COMMAND];
@@ -197,6 +200,8 @@ bxr_ui_create()
   ui->_style = default_style;
   ui->style  = &ui->_style;
 
+  // TODO set default font
+
   ui->top_window = BXR_UI_INVALID_ID;
 
   return ui;
@@ -230,22 +235,22 @@ bxr_ui_begin(bxr_ui_t *ui)
 static void
 bxr_ui_draw_clip_(bxr_ui_t *ui, bxr_rect_t rect)
 {
-  /*
   if (rect.w <= 0 || rect.h <= 0) {
     bxr_painter_reset_scissor();
     return;
   }
 
   bxr_painter_scissor((int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
-  */
 }
 
 static void
 bxr_ui_draw_rect_(bxr_ui_t *ui, bxr_rect_t rect, bxr_color_t color)
 {
+  bxr_painter_set_blendmode(BXR_BLENDMODE_BLEND);
   bxr_painter_set_color(color);
   bxr_painter_draw_filled_rect(rect);
   bxr_painter_reset_color();
+  bxr_painter_reset_blendmode();
 }
 
 static void
@@ -254,6 +259,8 @@ bxr_ui_draw_box_(bxr_ui_t *ui,
                  bxr_color_t color,
                  float thickness)
 {
+  bxr_painter_set_blendmode(BXR_BLENDMODE_BLEND);
+
   bxr_painter_set_color(color);
 
   // Top line
@@ -282,13 +289,74 @@ bxr_ui_draw_box_(bxr_ui_t *ui,
 
   // Right line
   bxr_painter_draw_filled_rect((bxr_rect_t){
-      .x = rect.x + rect.h - thickness,
+      .x = rect.x + rect.w - thickness,
       .y = rect.y,
       .w = thickness,
       .h = rect.h,
   });
 
   bxr_painter_reset_color();
+
+  bxr_painter_reset_blendmode();
+}
+
+static void
+bxr_ui_draw_text_(bxr_ui_t *ui,
+                  bxr_vec2_t pos,
+                  const char *text,
+                  bxr_color_t color)
+{
+  (void)ui;
+  BXR_ASSERT(text);
+
+  // Glyphs are batched and flushed in chunks to limit draw calls.
+  enum
+  {
+    BATCH_SIZE = 64
+  };
+  bxr_textured_rect_t rects[BATCH_SIZE];
+  Uint32 count = 0;
+
+  float line_start  = pos.x;
+  float line_height = (float)bxr_font_get_glyph_height(ui->font);
+
+  bxr_painter_set_blendmode(BXR_BLENDMODE_BLEND);
+  bxr_painter_set_image(0, bxr_font_get_image(ui->font));
+  bxr_painter_set_color(color);
+
+  for (size_t i = 0; text[i] != '\0'; i++) {
+    // Check newline first: '\n' is usually below the font's first char.
+    if (text[i] == '\n') {
+      pos.x = line_start;
+      pos.y += line_height;
+      continue;
+    }
+
+    bxr_rect_t src;
+    if (!bxr_font_get_glyph(ui->font, text[i], &src)) {
+      continue; // No glyph for this character, skip it.
+    }
+
+    rects[count++] = (bxr_textured_rect_t){
+      .dst = { .x = pos.x, .y = pos.y, .w = src.w, .h = src.h },
+      .src = src,
+    };
+
+    pos.x += src.w;
+
+    if (count == BATCH_SIZE) {
+      bxr_painter_draw_textured_rects(0, rects, count);
+      count = 0;
+    }
+  }
+
+  if (count > 0) {
+    bxr_painter_draw_textured_rects(0, rects, count);
+  }
+
+  bxr_painter_reset_color();
+  bxr_painter_reset_image(0);
+  bxr_painter_reset_blendmode();
 }
 
 void
@@ -313,7 +381,7 @@ bxr_ui_end(bxr_ui_t *ui)
       bxr_ui_draw_box_(ui, cmd->box.rect, cmd->box.color, cmd->box.thickness);
       break;
     case BXR_UI_COMMAND_TEXT:
-      // TODO
+      bxr_ui_draw_text_(ui, cmd->text.pos, cmd->text.str, cmd->text.color);
       break;
     case BXR_UI_COMMAND_CONTROL:
       // TODO
@@ -409,6 +477,14 @@ bxr_ui_pop_id(bxr_ui_t *ui)
   ui->id_stack_top--;
 }
 
+void
+bxr_ui_set_font(bxr_ui_t *ui, bxr_font_t *font)
+{
+  BXR_ASSERT(ui);
+  BXR_ASSERT(font);
+  ui->font = font;
+}
+
 /*
  * Get the next command from the stack and initialize it with the given type.
  * The caller is responsible for filling the rest of the command data.
@@ -460,6 +536,21 @@ bxr_ui_draw_box(bxr_ui_t *ui,
   cmd->box.rect      = rect;
   cmd->box.color     = color;
   cmd->box.thickness = thickness;
+}
+
+void
+bxr_ui_draw_text(bxr_ui_t *ui,
+                 bxr_vec2_t pos,
+                 const char *str,
+                 size_t len,
+                 bxr_color_t color)
+{
+  BXR_ASSERT(ui);
+  bxr_ui_command_t_ *cmd = bxr_ui_command_next_(ui, BXR_UI_COMMAND_RECT);
+  cmd->text.pos          = pos;
+  cmd->text.color        = color;
+  cmd->text.str[BXR_UI_STR_MAX - 1] = '\0';
+  bxr_strlcpy(cmd->text.str, str, len + 1);
 }
 
 /**
@@ -757,9 +848,10 @@ bxr_ui_begin_window(bxr_ui_t *ui,
 
   // Title
   if (~opts & BXR_UI_OPT_NO_TITLE) {
-    float font_size = 14.0f;
+    int len = (int)bxr_strnlen(title, BXR_UI_STR_MAX);
 
-    float height = (ui->style->padding * 2) + font_size;
+    float height
+        = (ui->style->padding * 2) + bxr_font_get_glyph_height(ui->font);
 
     bxr_ui_draw_rect(ui,
                      (bxr_rect_t){ .x = container->body.x,
@@ -767,6 +859,12 @@ bxr_ui_begin_window(bxr_ui_t *ui,
                                    .w = container->body.w,
                                    .h = height },
                      ui->style->colors[BXR_UI_STYLE_WINDOW_TITLE_BACKGROUND]);
+
+    bxr_vec2_t pos = { .x = rect.x + ui->style->padding,
+                       .y = rect.y + ui->style->padding };
+
+    bxr_ui_draw_text(
+        ui, pos, title, len, ui->style->colors[BXR_UI_STYLE_WINDOW_TITLE]);
   }
 
   // Reset clipping to the entire window area for the content
