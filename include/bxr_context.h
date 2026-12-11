@@ -5,8 +5,8 @@
  *
  * # Global Context
  *
- * Access to the window and GPU device owned by the engine: window and virtual
- * resolution size, fullscreen and resizable state, and the frame counter.
+ * Access to the window and GPU device owned by the engine: window size,
+ * fullscreen and resizable state, and the frame counter.
  */
 
 #ifndef BXR_CONTEXT_H_
@@ -58,24 +58,6 @@ BXR_API bool bxr_context_set_window_dimensions(int width, int height);
  * `return` the size in window coordinates (x = width, y = height).
  */
 BXR_API bxr_vec2_t bxr_context_get_window_dimensions(void);
-
-/**
- * Set the virtual resolution the game renders at.
- *
- * Takes effect on the next frame, the window itself is not resized.
- *
- * `width` virtual width in pixels.
- *
- * `height` virtual height in pixels.
- */
-BXR_API void bxr_context_set_virtual_window_dimensions(int width, int height);
-
-/**
- * Get the virtual resolution the game renders at.
- *
- * `return` the virtual size in pixels (x = width, y = height).
- */
-BXR_API bxr_vec2_t bxr_context_get_virtual_window_dimensions(void);
 
 /**
  * Switch the window between fullscreen and windowed mode.

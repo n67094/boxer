@@ -7,15 +7,21 @@
  *
  * Immediate-mode 2D renderer (thin wrapper over SDL_gp).
  *
- * Public API below may only be called from `bxr_game_update()` or
- * `bxr_game_render()`.
+ * Drawing happens in passes opened by `bxr_painter_begin()` and closed by
+ * `bxr_painter_end()`, from `bxr_game_render()` only. Every other function
+ * below must be called between the two. A frame can hold several passes, each
+ * with its own coordinate space, e.g. the game at a low resolution scaled to
+ * the window, then the UI at the window resolution.
  *
- * Default coordinate space: virtual resolution in pixels, origin at the
+ * Default coordinate space of a pass: the `width` x `height` given to
+ * `bxr_painter_begin()`, stretched over the whole window, origin at the
  * top-left corner, y pointing down.
  *
  * Typical usage, in `bxr_game_render()`:
  *
  * ```cpp
+ * bxr_painter_begin(160, 144);
+ *
  * bxr_painter_set_color(BXR_COLOR_BLACK);
  * bxr_painter_clear();
  *
@@ -30,6 +36,8 @@
  * bxr_painter_reset_image(0);
  *
  * bxr_painter_reset_blendmode();
+ *
+ * bxr_painter_end();
  * ```
  */
 
@@ -79,6 +87,23 @@ typedef struct bxr_textured_rect_s
  */
 #define bxr_textured_rect_create(dst, src)                                     \
   ((const bxr_textured_rect_t){ dst, src })
+
+/**
+ * Open a painter pass. Must only be called from `bxr_game_render()` and be
+ * closed with `bxr_painter_end()` before opening another one.
+ *
+ * `width` and `height` the size of the pass coordinate space, > 0, stretched
+ * over the whole window.
+ *
+ * `return` `true` on success, `false` otherwise (see `bxr_get_error()`).
+ */
+BXR_API bool bxr_painter_begin(int width, int height);
+
+/**
+ * Close the current painter pass and draw it onto the frame, over what the
+ * previous passes of the frame have drawn.
+ */
+BXR_API void bxr_painter_end(void);
 
 /**
  * Set the coordinate space boundaries mapped onto the current viewport.
@@ -273,8 +298,8 @@ BXR_API void bxr_painter_reset_sampler(int channel);
 /**
  * Restrict subsequent draws to a rectangle.
  *
- * Coordinates are in virtual-resolution pixels, relative to the viewport, and
- * ignore the projection and transform.
+ * Coordinates are in the pass coordinate space (see `bxr_painter_begin()`),
+ * relative to the viewport, and ignore the projection and transform.
  *
  * `x` and `y` the top-left corner.
  *

@@ -16,9 +16,6 @@ bxr_game_config(void)
   _config.width  = WINDOW_WIDTH;
   _config.height = WINDOW_HEIGHT;
 
-  _config.virtual_width  = WINDOW_VIRTUAL_WIDTH;
-  _config.virtual_height = WINDOW_VIRTUAL_HEIGHT;
-
   _config.fullscreen = false;
   _config.resizable  = false;
 
@@ -50,11 +47,24 @@ bxr_game_update(double delta_ms)
 void
 bxr_game_render(double alpha)
 {
-  // Clear the screen to black before rendering the game scene
-  bxr_painter_set_color(BXR_COLOR_BLACK);
-  bxr_painter_clear();
+  // Game, drawn at the virtual resolution and scaled to the window
+  if (bxr_painter_begin(WINDOW_VIRTUAL_WIDTH, WINDOW_VIRTUAL_HEIGHT)) {
+    // Clear the screen to black before rendering the game scene
+    bxr_painter_set_color(BXR_COLOR_BLACK);
+    bxr_painter_clear();
 
-  scene_render(alpha);
+    scene_render_game(alpha);
+
+    bxr_painter_end();
+  }
+
+  // UI, drawn at the window resolution
+  bxr_vec2_t window = bxr_context_get_window_dimensions();
+  if (bxr_painter_begin((int)window.x, (int)window.y)) {
+    scene_render_ui(alpha);
+
+    bxr_painter_end();
+  }
 }
 
 void

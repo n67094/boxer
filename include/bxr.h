@@ -24,6 +24,7 @@
 #include "bxr_defs.h"
 #include "bxr_ecs.h"
 #include "bxr_error.h"
+#include "bxr_font.h"
 #include "bxr_game.h"
 #include "bxr_gamepad.h"
 #include "bxr_image.h"
@@ -40,6 +41,7 @@
 #include "bxr_shader.h"
 #include "bxr_string.h"
 #include "bxr_time.h"
+#include "bxr_ui.h"
 #include "bxr_unit.h"
 
 /**

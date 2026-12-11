@@ -6,10 +6,11 @@
 #include "title.h"
 
 scene_t SCENE_TITLE = {
-  .setup    = title_setup,
-  .update   = title_update,
-  .render   = title_render,
-  .teardown = title_teardown,
+  .setup       = title_setup,
+  .update      = title_update,
+  .render_game = title_render_game,
+  .render_ui   = title_render_ui,
+  .teardown    = title_teardown,
 };
 
 #define PRESS_START_BLINK 500
@@ -17,6 +18,8 @@ scene_t SCENE_TITLE = {
 static bxr_image_t _img_background;
 static bxr_image_t _img_title;
 static bxr_image_t _img_press_start;
+
+static bxr_ui_t *_ui;
 
 static Uint64 _blink_acc = 0;
 static bool _blink       = true;
@@ -27,6 +30,8 @@ title_setup(void)
   _img_title       = bxr_image_create(ASSET_TITLE);
   _img_background  = bxr_image_create(ASSET_TITLE_BACKGROUND);
   _img_press_start = bxr_image_create(ASSET_TITLE_PRESS_START);
+
+  _ui = bxr_ui_create();
 }
 
 void
@@ -45,7 +50,7 @@ title_update(double delta_ms)
 }
 
 void
-title_render(double alpha)
+title_render_game(double alpha)
 {
   bxr_painter_set_blendmode(BXR_BLENDMODE_BLEND);
   bxr_painter_set_color(BXR_COLOR_WHITE);
@@ -100,10 +105,26 @@ title_render(double alpha)
 }
 
 void
+title_render_ui(double alpha)
+{
+  (void)alpha;
+
+  bxr_ui_begin(_ui);
+  {
+    bxr_ui_begin_window(_ui, "Test", (bxr_rect_t){ 10, 10, 200, 200 }, 0);
+
+    bxr_ui_end_window(_ui);
+  }
+  bxr_ui_end(_ui);
+}
+
+void
 title_teardown(void)
 {
 
   bxr_image_destroy(_img_press_start);
   bxr_image_destroy(_img_title);
   bxr_image_destroy(_img_background);
+
+  bxr_ui_destroy(_ui);
 }

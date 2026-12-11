@@ -5,8 +5,9 @@
  *
  * # Configuration
  *
- * Compile-time limits and default sizes for each boxer subsystem. Changing a
- * value requires rebuilding boxer.
+ * Compile-time limits and default sizes for each boxer subsystem.
+ *
+ * **NOTE:** Changing a value requires rebuilding boxer.
  */
 
 #ifndef BXR_CONFIG_H_
@@ -136,5 +137,50 @@
  * Max number of systems that can be registered in an ECS instance.
  */
 #define BXR_ECS_MAX_SYSTEM 16
+
+/**
+ * ## UI Configuration
+ */
+
+/**
+ * Max string size
+ */
+#define BXR_UI_STR_MAX 1024
+
+/**
+ * Max commands (per frame)
+ */
+#define BXR_UI_MAX_COMMAND 256
+
+/**
+ * Max IDs (per frame)
+ */
+#define BXR_UI_MAX_ID 256
+
+/**
+ * Max style modified  (per frame)
+ */
+#define BXR_UI_MAX_STYLE_MOD 256
+
+/**
+ * Max containers/windows storage (persist between frames).
+ */
+#define BXR_UI_MAX_CONTAINER 64
+
+/**
+ * Max root containers/top-level windows used to draw in the right order (per
+ * frame)
+ */
+#define BXR_UI_MAX_ROOT_CONTAINER 64
+
+/*
+ * Max number of layout (per frame)
+ */
+#define BXR_UI_MAX_LAYOUT 64
+
+/*
+ * Max number of columns in a layout.
+ */
+#define BXR_UI_MAX_LAYOUT_COL 32
 
 #endif // BXR_CONFIG_H_

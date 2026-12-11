@@ -57,9 +57,6 @@ bxr_game_config(void)
   _config.width  = 160 * 4;
   _config.height = 144 * 4;
 
-  _config.virtual_width  = 160;
-  _config.virtual_height = 144;
-
   _config.fullscreen = false;
   _config.resizable  = false;
 
@@ -87,6 +84,21 @@ bxr_game_render(double alpha)
 {
     // Render the game here.
     // The game is rendered as many times per second as possible.
+    // Drawing happens in painter passes, each one with its own resolution
+    // stretched over the window.
+
+    // Game, drawn at 160x144 and scaled to the window
+    bxr_painter_begin(160, 144);
+    bxr_painter_set_color(BXR_COLOR_BLACK);
+    bxr_painter_clear();
+    // ...
+    bxr_painter_end();
+
+    // UI, drawn at the window size
+    bxr_vec2_t window = bxr_context_get_window_dimensions();
+    bxr_painter_begin(window.x, window.y);
+    // ...
+    bxr_painter_end();
 }
 
 void

@@ -5,13 +5,15 @@
  *
  * # Mouse Handling
  *
- * The mouse position is tracked in the game's virtual resolution, and the mouse
- * wheel scroll is tracked in the current frame.
+ * The mouse position is tracked in window coordinates and can be mapped into
+ * the coordinate space of any painter pass (see `bxr_painter_begin()`), so the
+ * game and the UI can each read it at their own scale. The mouse wheel scroll
+ * is tracked in the current frame.
  *
  * Typical usage, in `bxr_game_update()`:
  *
  * ```cpp
- * bxr_vec2_t pos = bxr_mouse_pos(); // virtual resolution
+ * bxr_vec2_t pos = bxr_mouse_pos(160, 144); // same space as the game pass
  *
  * if (bxr_mouse_just_pressed(BXR_MOUSE_LEFT)) {
  *   select_at(pos);
@@ -50,11 +52,15 @@ typedef enum
  */
 
 /**
- * Get the position of the mouse cursor in the game's virtual resolution.
+ * Get the position of the mouse cursor in a `width` x `height` space stretched
+ * over the whole window, i.e. the coordinate space of
+ * `bxr_painter_begin(width, height)`.
  *
- * `return` the cursor position in virtual resolution coordinates.
+ * `width` and `height` the size of the space, > 0.
+ *
+ * `return` the cursor position in that space.
  */
-BXR_API bxr_vec2_t bxr_mouse_pos(void);
+BXR_API bxr_vec2_t bxr_mouse_pos(int width, int height);
 
 /**
  * Get the current position of the mouse cursor in window coordinates.
@@ -64,12 +70,15 @@ BXR_API bxr_vec2_t bxr_mouse_pos(void);
 BXR_API bxr_vec2_t bxr_mouse_window_pos(void);
 
 /**
- * Get the position of the mouse cursor in the previous frame in the game's
- * virtual resolution.
+ * Get the position of the mouse cursor in the previous frame in a `width` x
+ * `height` space stretched over the whole window, i.e. the coordinate space of
+ * `bxr_painter_begin(width, height)`.
  *
- * `return` the cursor position in virtual resolution coordinates.
+ * `width` and `height` the size of the space, > 0.
+ *
+ * `return` the cursor position in that space.
  */
-BXR_API bxr_vec2_t bxr_mouse_prev_pos(void);
+BXR_API bxr_vec2_t bxr_mouse_prev_pos(int width, int height);
 
 /**
  * Get the position of the mouse cursor in the previous frame in window

@@ -5,10 +5,10 @@
 #include "scene.h"
 
 scene_t SCENE_LEVEL = {
-  .setup    = level_setup,
-  .update   = level_update,
-  .render   = level_render,
-  .teardown = level_teardown,
+  .setup       = level_setup,
+  .update      = level_update,
+  .render_game = level_render_game,
+  .teardown    = level_teardown,
 };
 
 static map_t *_map   = NULL;
@@ -57,7 +57,7 @@ level_update(double delta_ms)
 }
 
 void
-level_render(double alpha)
+level_render_game(double alpha)
 {
   game_render(_game, alpha);
 }
