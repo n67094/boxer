@@ -69,6 +69,13 @@ BXR_API bxr_font_t *bxr_font_create(bxr_image_t image,
  */
 BXR_API void bxr_font_destroy(bxr_font_t *font);
 
+/**
+ * Get the atlas image of a font.
+ *
+ * `font` the font. Must not be NULL.
+ *
+ * `return` the atlas image.
+ */
 BXR_API bxr_image_t bxr_font_get_image(const bxr_font_t *font);
 
 /**

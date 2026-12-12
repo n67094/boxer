@@ -62,6 +62,14 @@ bxr_font_destroy(bxr_font_t *font)
   BXR_FREE(font);
 }
 
+bxr_image_t
+bxr_font_get_image(const bxr_font_t *font)
+{
+  BXR_ASSERT(font);
+
+  return font->image;
+}
+
 bool
 bxr_font_get_glyph(const bxr_font_t *font, char c, bxr_rect_t *out)
 {

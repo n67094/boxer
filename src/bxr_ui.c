@@ -2,7 +2,9 @@
 #include "bxr_assert.h"
 #include "bxr_color.h"
 #include "bxr_config.h"
+#include "bxr_error.h"
 #include "bxr_font.h"
+#include "bxr_font_default.h"
 #include "bxr_math.h"
 #include "bxr_mem.h"
 #include "bxr_painter.h"
@@ -135,7 +137,7 @@ struct bxr_ui_s
   bxr_ui_style_t_ _style; // Default style (copied to `style` on init).
   bxr_ui_style_t_ *style; // Current style (can be modified by user).
 
-  bxr_font_t *font;
+  bxr_font_t *font; // Engine default font, or the one set by the user.
 
   // Per-frame stack of commands
   bxr_ui_command_t_ command_stack[BXR_UI_MAX_COMMAND];
@@ -194,13 +196,17 @@ bxr_ui_create()
 {
   bxr_ui_t *ui = NULL;
   BXR_NEW(ui);
+  if (ui == NULL) {
+    bxr_set_error("Failed to allocate UI context");
+    return NULL;
+  }
 
   BXR_MEMSET(ui, 0, sizeof(bxr_ui_t));
 
   ui->_style = default_style;
   ui->style  = &ui->_style;
 
-  // TODO set default font
+  ui->font = bxr_font_default_get();
 
   ui->top_window = BXR_UI_INVALID_ID;
 
@@ -546,7 +552,7 @@ bxr_ui_draw_text(bxr_ui_t *ui,
                  bxr_color_t color)
 {
   BXR_ASSERT(ui);
-  bxr_ui_command_t_ *cmd = bxr_ui_command_next_(ui, BXR_UI_COMMAND_RECT);
+  bxr_ui_command_t_ *cmd = bxr_ui_command_next_(ui, BXR_UI_COMMAND_TEXT);
   cmd->text.pos          = pos;
   cmd->text.color        = color;
   cmd->text.str[BXR_UI_STR_MAX - 1] = '\0';

@@ -6,6 +6,7 @@
 #include "bxr_asset_internal.h"
 #include "bxr_audio_internal.h"
 #include "bxr_context_internal.h"
+#include "bxr_font_default_internal.h"
 #include "bxr_gamepad_internal.h"
 #include "bxr_image_internal.h"
 #include "bxr_keyboard_internal.h"
@@ -220,6 +221,7 @@ bxr_app_init(const bxr_game_callbacks_t *game, int argc, char **argv)
   is_ok &= bxr_image_setup();
   is_ok &= bxr_sampler_setup();
   is_ok &= bxr_painter_setup(&painter_desc);
+  is_ok &= bxr_font_default_setup();
   if (!is_ok) {
     return init_failed_();
   }
@@ -420,6 +422,7 @@ bxr_app_quit(SDL_AppResult result)
     game_.teardown();
   }
 
+  bxr_font_default_teardown();
   bxr_audio_teardown();
   bxr_shader_teardown();
   bxr_sampler_teardown();
