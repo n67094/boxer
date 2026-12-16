@@ -43,20 +43,19 @@ update_refresh_rate_(bxr_context_t *context)
     return false;
   }
 
-  // SDL reports 0 when the refresh rate is unknown.
+  // SDL reports 0 when the refresh rate is unknown. Frame pacing is then off.
   if (mode->refresh_rate <= 0.0f) {
     BXR_LOG_WARN("Unknown display refresh rate");
+    context->refresh_ns = 0;
     return false;
   }
 
-  // Rounded to the nearest nanosecond and never 0, otherwise the fixed update
-  // loop in bxr_app_iterate would never end.
-  Uint64 delta_ns
-      = (Uint64)SDL_lround((double)SDL_NS_PER_SECOND / mode->refresh_rate);
-  context->target_delta_ns = SDL_max(delta_ns, 1);
-  BXR_LOG_INFO("Updated display refresh rate: %.2f Hz (delta: %.2f ms)",
+  // Rounded to the nearest nanosecond.
+  context->refresh_ns
+      = (Uint64)bxr_lround((double)SDL_NS_PER_SECOND / mode->refresh_rate);
+  BXR_LOG_INFO("Updated display refresh rate: %.2f Hz (period: %.2f ms)",
                mode->refresh_rate,
-               (double)context->target_delta_ns / SDL_NS_PER_MS);
+               (double)context->refresh_ns / SDL_NS_PER_MS);
 
   return true;
 }
@@ -104,6 +103,8 @@ bxr_app_init(const bxr_game_callbacks_t *game, int argc, char **argv)
   context->config.resizable      = config->resizable;
   context->config.vsync          = config->vsync;
   context->config.max_fps        = config->max_fps;
+
+  context->target_delta_ns = BXR_FRAME_UPDATE_DELTA_NS;
 
   // Without vsync nothing waits for the display, so cap the frame rate.
   // Must be set before SDL_Init, it drives the SDL main callbacks loop.
@@ -165,9 +166,10 @@ bxr_app_init(const bxr_game_callbacks_t *game, int argc, char **argv)
                                          context->window,
                                          SDL_GPU_PRESENTMODE_MAILBOX)) {
       present_mode = SDL_GPU_PRESENTMODE_MAILBOX;
-    } else if (SDL_WindowSupportsGPUPresentMode(context->gpu_device,
-                                                context->window,
-                                                SDL_GPU_PRESENTMODE_IMMEDIATE)) {
+    } else if (SDL_WindowSupportsGPUPresentMode(
+                   context->gpu_device,
+                   context->window,
+                   SDL_GPU_PRESENTMODE_IMMEDIATE)) {
       present_mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
   }
@@ -199,13 +201,8 @@ bxr_app_init(const bxr_game_callbacks_t *game, int argc, char **argv)
   BXR_LOG_INFO("Render pixel format: %s",
                SDL_GetPixelFormatName(context->pixel_format));
 
-  // Default fixed timestep fallback (60 Hz)
-  context->target_delta_ns = SDL_NS_PER_SECOND / 60;
-
   if (!update_refresh_rate_(context)) {
-    BXR_LOG_WARN(
-        "Failed to get display refresh rate, using default delta: %.2f ms",
-        (double)context->target_delta_ns / SDL_NS_PER_MS);
+    BXR_LOG_WARN("Failed to get display refresh rate, frame pacing is off");
   }
 
   // --- Init here ---
@@ -253,7 +250,14 @@ bxr_app_iterate(void)
   static Uint64 lag_ns         = 0;
   static Uint64 last_ticks_ns  = 0;
   static Uint64 accumulator_ns = 0; // Track time for FPS counter
-  static bool first_frame      = true;
+  static Sint64 drift_ns       = 0; // Real time not yet charged to the game
+  static Uint64 hitch_count    = 0; // Paced frames off the refresh period grid
+  static Uint64 frame_sum_ns   = 0; // Measured frame times, for the stats
+  static Uint64 frame_max_ns   = 0;
+  static Uint64 frame_times_ns[BXR_FRAME_TIME_HISTORY] = { 0 };
+  static Uint32 frame_time_index                       = 0;
+  static Uint32 frame_time_count                       = 0;
+  static bool first_frame                              = true;
 
   if (first_frame) {
     last_ticks_ns = SDL_GetTicksNS();
@@ -266,13 +270,84 @@ bxr_app_iterate(void)
 
   last_ticks_ns = current_ticks_ns;
 
-  lag_ns += elapsed_ns;
   accumulator_ns += elapsed_ns;
+  frame_sum_ns += elapsed_ns;
+  frame_max_ns = SDL_max(frame_max_ns, elapsed_ns);
 
-  Uint64 delta_ns = context->target_delta_ns;
+  Uint64 delta_ns   = context->target_delta_ns;
+  Uint64 refresh_ns = context->refresh_ns;
+  Uint64 max_lag_ns = SDL_max(delta_ns * 5, BXR_FRAME_MAX_LAG_NS);
 
-  // Cap lag to avoid spiral of death (max  5 frames behind)
-  Uint64 max_lag_ns = delta_ns * 5;
+  // Frame pacing: with vsync each frame is shown for a whole number of
+  // refresh periods, but the time measured between two iterations wobbles a
+  // lot around it (e.g. 17.8 ms then 8.8 ms on a 13.3 ms screen) as the
+  // swapchain does not release the frames at even times. Used as is, that
+  // wobble makes the game move by uneven amounts from one shown frame to the
+  // next, which shows as a stutter. So the frame time is averaged over the
+  // last frames and, when close enough, snapped to a whole number of refresh
+  // periods. The difference with the measured time is kept in `drift_ns` and
+  // given back one refresh period at a time once it reaches a full one, so the
+  // game stays in sync with the real time. The updates themselves always use
+  // the fixed `delta_ns` step, `alpha` covers what is left between two steps.
+  // Without vsync, or when the refresh rate is unknown, the measured time is
+  // used as is.
+  Uint64 frame_ns = elapsed_ns;
+  if (context->config.vsync && refresh_ns > 0) {
+    // Keep the last frame times in a ring buffer. Each one is capped so that
+    // a single long stall does not skew the average for the next frames.
+    frame_times_ns[frame_time_index] = SDL_min(elapsed_ns, max_lag_ns);
+    frame_time_index = (frame_time_index + 1) % BXR_FRAME_TIME_HISTORY;
+    frame_time_count = SDL_min(frame_time_count + 1, BXR_FRAME_TIME_HISTORY);
+
+    // Average over the valid entries only (the buffer starts empty).
+    Uint64 average_ns = 0;
+    for (Uint32 i = 0; i < frame_time_count; ++i) {
+      average_ns += frame_times_ns[i];
+    }
+    average_ns /= frame_time_count;
+
+    // Snap the average to k refresh periods (k = 1..BXR_FRAME_MAX_VSYNC_SNAP)
+    // when it is within 1/8 of a period of it. Otherwise the average is used as
+    // is.
+    bool snapped             = false;
+    Uint64 snap_tolerance_ns = refresh_ns / 8;
+    frame_ns                 = average_ns;
+    for (Uint64 k = 1; k <= BXR_FRAME_MAX_VSYNC_SNAP; ++k) {
+      Uint64 target_ns = refresh_ns * k;
+      Uint64 diff_ns   = average_ns > target_ns ? average_ns - target_ns
+                                                : target_ns - average_ns;
+      if (diff_ns <= snap_tolerance_ns) {
+        frame_ns = target_ns;
+        snapped  = true;
+        break;
+      }
+    }
+
+    // `drift_ns` is the real time not yet charged to the game (negative:
+    // charged too much). Once it reaches a whole refresh period, one period is
+    // added to or removed from this frame.
+    drift_ns += (Sint64)elapsed_ns - (Sint64)frame_ns;
+    drift_ns = SDL_clamp(drift_ns, -(Sint64)max_lag_ns, (Sint64)max_lag_ns);
+
+    bool corrected = false;
+    if (drift_ns >= (Sint64)refresh_ns) {
+      frame_ns += refresh_ns;
+      drift_ns -= (Sint64)refresh_ns;
+      corrected = true;
+    } else if (drift_ns <= -(Sint64)refresh_ns && frame_ns >= refresh_ns) {
+      frame_ns -= refresh_ns;
+      drift_ns += (Sint64)refresh_ns;
+      corrected = true;
+    }
+
+    if (!snapped || corrected) {
+      ++hitch_count;
+    }
+  }
+
+  lag_ns += frame_ns;
+
+  // Cap lag to avoid spiral of death
   if (lag_ns > max_lag_ns) {
     BXR_LOG_WARN("High lag detected: %.2f ms, capping to %.2f ms",
                  (double)lag_ns / SDL_NS_PER_MS,
@@ -346,15 +421,41 @@ bxr_app_iterate(void)
   ++fps_count;
   ++context->frame_count;
 
-  // Calculate FPS and UPS every second
+  // Log the stats once per second:
+  // - FPS: frames shown in the last second, with the average and the longest
+  //   time between two frames. The longest one shows a single slow frame that
+  //   the average hides.
+  // - UPS: game updates in the last second. It should match the fixed update
+  //   rate (BXR_FRAME_UPDATE_DELTA_NS).
+  // - Hitches (vsync only): frames whose time could not be snapped to a whole
+  //   number of refresh periods, or that needed a drift correction. These are
+  //   the frames where the motion may stutter. With vsync the measured frame
+  //   times jump around even when the motion is smooth, so a high longest time
+  //   alone does not mean a stutter: look at the hitches instead.
   if (accumulator_ns >= SDL_NS_PER_SECOND) {
     fps = fps_count;
     ups = ups_count;
 
-    BXR_LOG_INFO("FPS: %" SDL_PRIu64 ", UPS: %" SDL_PRIu64, fps, ups);
+    double frame_avg_ms
+        = fps_count > 0
+              ? (double)frame_sum_ns / (double)fps_count / SDL_NS_PER_MS
+              : 0.0;
+    double frame_max_ms = (double)frame_max_ns / SDL_NS_PER_MS;
 
-    fps_count = 0;
-    ups_count = 0;
+    BXR_LOG_INFO("FPS: %" SDL_PRIu64
+                 " (avg %.2f ms, max %.2f ms), UPS: %" SDL_PRIu64
+                 ", hitches: %" SDL_PRIu64,
+                 fps,
+                 frame_avg_ms,
+                 frame_max_ms,
+                 ups,
+                 hitch_count);
+
+    fps_count    = 0;
+    ups_count    = 0;
+    hitch_count  = 0;
+    frame_sum_ns = 0;
+    frame_max_ns = 0;
 
     accumulator_ns -= SDL_NS_PER_SECOND;
   }
@@ -369,9 +470,12 @@ bxr_app_event(SDL_Event *event)
 
   bxr_context_t *context = bxr_context_get();
 
-  bxr_gamepad_listen();
-
   switch (event->type) {
+  case SDL_EVENT_GAMEPAD_ADDED:
+  case SDL_EVENT_GAMEPAD_REMOVED:
+    // Only when a gamepad comes or goes, not on every event
+    bxr_gamepad_listen();
+    break;
   case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
     return SDL_APP_SUCCESS;
   case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
