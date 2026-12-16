@@ -111,7 +111,7 @@ title_render_ui(double alpha)
 
   bxr_ui_begin(_ui);
   {
-    bxr_ui_begin_window(_ui, "Test", (bxr_rect_t){ 10, 10, 200, 200 }, 0);
+    bxr_ui_begin_window(_ui, "TEST", (bxr_rect_t){ 10, 10, 200, 200 }, 0);
 
     bxr_ui_end_window(_ui);
   }
