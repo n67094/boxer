@@ -36,6 +36,7 @@ typedef struct bxr_context_s
   SDL_GPUDevice *gpu_device;
 
   Uint64 target_delta_ns; // fixed time between updates, never 0.
+  Uint64 refresh_ns;      // display refresh period, 0 when unknown.
   Uint64 frame_count; // number of frames rendered since the application started
 } bxr_context_t;
 
