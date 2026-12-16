@@ -31,6 +31,34 @@
 #define BXR_ERROR_MAX_LENGTH 1024
 
 /**
+ * ## Frame Configuration
+ */
+
+/**
+ * Fixed time between two game updates in nanoseconds, the same on every
+ * display (60 updates per second).
+ */
+#define BXR_FRAME_UPDATE_DELTA_NS (SDL_NS_PER_SECOND / 60)
+
+/**
+ * Longest time in nanoseconds a single frame can catch up, never less than 5
+ * updates. Past it the time is dropped instead of being caught up, to avoid the
+ * spiral of death after a long stall.
+ */
+#define BXR_FRAME_MAX_LAG_NS (100 * SDL_NS_PER_MS)
+
+/**
+ * With vsync, max number of refresh periods a frame time can be snapped to.
+ * Longer frame times are used as measured.
+ */
+#define BXR_FRAME_MAX_VSYNC_SNAP 4
+
+/**
+ * Number of past frame times averaged to pace the frames with vsync.
+ */
+#define BXR_FRAME_TIME_HISTORY 8
+
+/**
  * ## Painter Configuration
  */
 
